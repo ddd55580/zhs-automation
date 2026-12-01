@@ -62,12 +62,15 @@ zhs-automation run        # 开始学习
 `.github/workflows/study.yml`：
 
 ```yaml
-name: Study one Zhihuishu AI course
+name: 刷课
 
 on:
+  push:
+    branches: [ main ]
   workflow_dispatch:
+  # 每天北京时间 02:00 自动跑一次
   schedule:
-    - cron: '0 18 * * *'        # 北京时间 02:00
+    - cron: "0 18 * * *"
 
 permissions:
   contents: read
@@ -77,20 +80,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  study:
+  Start:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 330 # 单次上限 5.5 小时，全量运行约 60～90 分钟
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: 拷贝代码
+        uses: actions/checkout@v4
+
+      - name: 设置python环境
+        uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Install pinned protocol dependency and runner
+
+      - name: 安装依赖包
         run: python -m pip install .
-      - name: Study every pending knowledge point
+
+      - name: Run zhs_automation
         env:
-          ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }}
-        run: python -m zhs_automation.cli run --max-knowledge 0 --workers 6 --retries 2 --speed 2
+          ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }} # 登录态只放 Secret，不写进代码
+        run: |
+          python -m zhs_automation.cli run \
+            --max-knowledge 0 \
+            --workers 6 \
+            --retries 2 \
+            --speed 2
 ```
 
 **配置 Secret**（唯一必须做的一步）：
