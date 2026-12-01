@@ -1,86 +1,144 @@
 # 智慧树 AI 课程自动学习
 
-针对这门课：`https://ai-smart-course-student-pro.zhihuishu.com/singleCourse/knowledgeStudy/2095803302608044032/268619`
-（马克思主义基本原理2026年秋冬学期，8 个主题、101 个知识点、536 条资源）
+自动完成智慧树「AI 知识图谱课程」的知识点学习：视频、文本、PPT 三类必学资源全部处理，完成后复查平台是否真的记为已完成。
 
-按知识点处理视频、文本和 PPT 资源，每处理一条就**重新读取**平台状态，只有平台把它记为完成才继续下一条。一次运行默认最多处理 3 个知识点，下次运行自动跳过平台已完成的部分。
+默认课程：`https://ai-smart-course-student-pro.zhihuishu.com/singleCourse/knowledgeStudy/2095803302608044032/268619`
 
-> 已实测通过：`run --max-knowledge 1` 让「什么是马克思主义？」这个知识点的 PPT、文本、视频三条必学资源全部变为已学，知识点进度从 0 变成 100。这批视频没有弹窗题，不需要额外答题就能算完成。
+## 功能
 
-## 命令
+- **按知识点学习**：读取课程知识点 → 逐个处理必学资源（视频播放上报、文本/PPT 标记完成）→ 复查平台状态
+- **不复述成功**：每条资源写完立刻重新读取，平台没记为完成就算失败，不静默跳过
+- **并发**：`--workers` 个线程同时处理不同知识点，每个线程一条独立会话（实测 4 并发处理 8 个知识点约为串行的 1/4 时间）
+- **重试**：`--retries` 控制单条资源尝试次数，重试后仍需平台复查通过
+- **扫码登录**：`login` 在终端显示二维码，自动保存登录态，不打印 Cookie
+- **断点续跑**：平台已完成的知识点自动跳过，任意中断后重跑即可
+- **云端定时**：GitHub Actions 每天自动跑一次，登录态放 Secret
+- **不做的事**：作业、考试、章节测验一律不碰
 
-在本目录运行（本工作区已有 `zhs` 虚拟环境）：
+## 快速开始
 
-```powershell
-& '..\.deps\zhs-env\Scripts\python.exe' -m zhs_automation.cli plan
-& '..\.deps\zhs-env\Scripts\python.exe' -m zhs_automation.cli login
-& '..\.deps\zhs-env\Scripts\python.exe' -m zhs_automation.cli status
-& '..\.deps\zhs-env\Scripts\python.exe' -m zhs_automation.cli run --max-knowledge 3
+```bash
+pip install .
+zhs-automation login      # 扫码登录，写入 .zhs/cookies.json
+zhs-automation status     # 只看进度，不写入
+zhs-automation run        # 开始学习
 ```
 
-| 命令 | 是否联网 | 作用 |
+| 命令 | 联网 | 作用 |
 | --- | --- | --- |
-| `plan` | 否 | 只解析课程链接、报告 Cookie 来源，不访问任何接口 |
-| `login` | 是 | 在终端显示二维码，扫码登录后把 Cookie 写入 `--cookies-file` |
-| `status` | 是（只读） | 读取课程名、已学/待学知识点数 |
-| `run` | 是（会写入） | 逐个知识点上报学习进度，并复查平台是否真的记录了完成 |
+| `plan` | 否 | 解析课程链接、报告登录态来源，不访问接口 |
+| `login` | 是 | 扫码登录并保存 Cookie |
+| `status` | 只读 | 读取课程名、已学/待学知识点数 |
+| `run` | 写入 | 处理待学知识点并复查 |
 
-常用参数：`--workers` 并行处理的知识点数量（默认 4，1 为串行）；`--course-url` 换另一门 AI 课程；`--cookies-file` 指定 Cookie 文件；`--max-knowledge 0` 表示本次跑完所有待学知识点；`--retries` 单个资源重试次数；`--speed` 播放速度（最高 2 倍，默认 1.5）；`--log-level` 第三方库日志级别（默认 `WARNING`，日志走 stderr，标准输出保持 JSON）。
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--max-knowledge` | 3 | 本次最多处理的知识点数，`0` = 全部 |
+| `--workers` | 4 | 并行知识点数，`1` = 串行 |
+| `--speed` | 1.5 | 播放速度，最高 2 |
+| `--retries` | 1 | 单条资源尝试次数 |
+| `--course-url` | 默认课程 | 换另一门 AI 课程 |
+| `--cookies-file` | `.zhs/cookies.json` | 登录态位置 |
+| `--log-level` | WARNING | 第三方库日志级别（输出到 stderr，stdout 保持 JSON） |
 
-退出码：`0` 全部成功；`1` 运行异常（含登录态失效）；`2` 配置错误或有资源未被平台确认。
+退出码：`0` 成功；`1` 运行异常（含 401/403 登录态失效）；`2` 配置错误或有资源未被平台确认。
 
-默认从本工作区的 `data/zhs/.zhs/cookies.json` 读取登录态；该文件不存在时读写本目录的 `.zhs/cookies.json`。`login` 会把 Cookie 写到同一位置，并把二维码 PNG 保存在旁边（可用 `--qr-image` 改路径）。程序不会打印 Cookie 内容。在独立仓库或其他机器运行时，使用 Python 3.13 或 3.14，并在本目录执行 `python -m pip install .`；也可把 Cookie JSON 做 Base64 后放入环境变量 `ZHS_COOKIES_B64`。
+## 工作原理
 
-## 这门课的实测结构
+```
+读知识点列表 (course-basic)
+   ↓
+逐条资源：视频 → play_video 上报进度；文本/PPT → complete_resource
+   ↓
+复查 list-knowledge-resource，platform 记为完成才继续
+   ↓
+读一次 course-basic，输出 pending_after
+```
+
+`api.py` 直接解析网关原始 JSON，不用 `zhs` 的资源模型——固定版本的 pydantic 模型不接受 `resourcesUrl: null`，而本课程有 103 条文本资源该字段就是 `null`。同时为偶发的 `429/5xx` 加了指数退避。视频播放、扫码登录、加密通道仍复用 [`pjm314159/zhs`](https://github.com/pjm314159/zhs)。
+
+## GitHub Actions
+
+`.github/workflows/study.yml`：
+
+```yaml
+name: Study one Zhihuishu AI course
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *'        # 北京时间 02:00
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zhs-study
+  cancel-in-progress: false
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned protocol dependency and runner
+        run: python -m pip install .
+      - name: Study every pending knowledge point
+        env:
+          ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }}
+        run: python -m zhs_automation.cli run --max-knowledge 0 --workers 6 --retries 2 --speed 2
+```
+
+**配置 Secret**（唯一必须做的一步）：
+
+```bash
+# 本机扫码登录后，把 Cookie 转成 Base64 存进仓库 Secret
+python -c "import base64,pathlib;print(base64.b64encode(pathlib.Path('.zhs/cookies.json').read_bytes()).decode())" \
+  | gh secret set ZHS_COOKIES_B64
+```
+
+**手动触发与查看**：
+
+```bash
+gh workflow run study.yml
+gh run list --limit 3
+gh run view --log          # 看运行日志
+```
+
+**会话失效**：智慧树 SSO 大约一个月过期，运行会返回 401/403 并以退出码 1 结束。本机重跑 `login` 扫码，再更新一次 Secret 即可。
+
+**额度**：私有仓库每月 2000 分钟。一次全量运行约 60～90 分钟（6 并发），每天一次仍在额度内；不需要时可手动禁用工作流。
+
+## 实测数据
+
+课程结构（马克思主义基本原理 2026 秋冬）：
 
 | 项目 | 数值 |
 | --- | --- |
-| 知识点 | 101（8 个主题，其中「绪论」8 个） |
-| 必学资源（`resourcesSyncType=1`） | 288：PPT 94、文本 101、视频 93 |
-| 选学资源（`resourcesSyncType=0`） | 248：视频 105、外部资料链接 140 |
-| 单个知识点的典型构成 | 1 个 PPT + 1 段文本 + 1 个视频（约 10 分钟）+ 若干选学链接 |
-| 平台「已完成」标志 | `studyProgress = 100`（不是 101） |
+| 知识点 | 101（8 个主题） |
+| 必学资源 | 288：PPT 94、文本 101、视频 93 |
+| 选学资源 | 248：视频 105、外部资料链接 140 |
+| 剩余必学视频总时长 | 约 5 小时（平均每条 3.4 分钟） |
+| 平台「已完成」标志 | `studyProgress = 100` |
 
-**耗时是真实播放时间**：视频按每 2 秒上报一次、每次前进 `speed × 2` 秒，所以 1.5 倍速实际约 1.4 倍播放速度，一个知识点约 7～8 分钟，93 个必学视频合计约 10 小时。因此默认分批（`--max-knowledge 3`），靠重复运行推进；`--speed 2` 可以再快一点。
+运行记录：
 
-## 与 xuexitongshuake 的对应关系
+| 时间 | 配置 | 结果 |
+| --- | --- | --- |
+| 2026-12-01 本机 | 1 个知识点，串行 | 3 条必学资源全部完成，进度 0 → 100 |
+| 2026-12-01 本机 | 8 个知识点，4 并发 | 全部完成，`failed: []`，约 15 分钟 |
+| 2026-12-01 云端 | 3 个知识点，串行 | 22.6 分钟，`failed: []` |
 
-| xuexitongshuake | 本项目 |
-| --- | --- |
-| `main.py` 调度 `api/base.py` 的接口 | `zhs_automation/cli.py` 调度 `zhs_automation/api.py` |
-| 读取章节、任务卡片、媒体信息 | `AiCourseApi.course_info` / `list_resources` |
-| 模拟客户端上报视频进度 | `zhs.ai.video.AiVideoPlayer.play_video` |
-| 文档/阅读任务直接标记完成 | `AiCourseApi.complete_resource` |
-| 题库 + AI 答题处理章节测验 | **未接入**：本项目不做作业、考试和章节测验 |
-| GitHub Actions 定时运行 | `.github/workflows/study.yml`（本机与云端同一套命令） |
+## 已知限制
 
-差别在于**核验**：本项目不假设上报一定生效，每条资源写完都会重新读一次 `list-knowledge-resource`；未变成完成就记为失败并给出排查提示，不会静默跳过。单条资源失败可用 `--retries` 重试，重试后仍需平台复查通过。
-
-## 为什么自己解析接口而不用 `zhs` 的模型
-
-固定版本的 `pjm314159/zhs` 用严格的 pydantic 模型解析知识点资源，其中 `resourcesUrl` 不接受 `null`；这门课有 103 条文本资源的该字段就是 `null`，调用它的 `list_knowledge_resources` 会直接抛 `ValidationError`。`zhs_automation/api.py` 因此自己解析网关原始 JSON（字段缺失/`null`/数字混用字符串都能容错），并为偶发的 `429/5xx` 加了指数退避重试。视频播放、扫码登录、加密通道等仍复用 `zhs`。
-
-## GitHub Actions（已跑通）
-
-独立私有仓库：[`add1cter/zhs-automation`](https://github.com/add1cter/zhs-automation)。工作流 `study.yml` 在仓库根目录，每天北京时间 02:00 自动运行，也可手动触发：
-
-```powershell
-gh workflow run study.yml --repo add1cter/zhs-automation
-gh run list --repo add1cter/zhs-automation --limit 3
-```
-
-首次云端运行结果（2026-12-01）：**22.6 分钟**，处理 3 个知识点，`failed: []`，待学知识点 99 → 96。
-
-- 登录态放在仓库 Secret `ZHS_COOKIES_B64`（Cookie JSON 的 Base64），代码里不出现 Cookie 或账号密码。
-- 更新 Secret：`python -c "import base64,pathlib;print(base64.b64encode(pathlib.Path('.zhs/cookies.json').read_bytes()).decode())" | gh secret set ZHS_COOKIES_B64 --repo add1cter/zhs-automation`
-- 会话失效（401/403）时，本机跑一次 `login` 扫码，然后重新更新 Secret。
-- 私有仓库 Actions 每月 2000 分钟免费额度；按每次 22.6 分钟、每天一次算约 700 分钟/月，够用。想跑得更快可以改成一天两次，或把 `--max-knowledge` 调大（单次上限受 `timeout-minutes: 330` 约束）。
-- 本目录同时是这个仓库的本地工作副本（`origin` 指向它），改完 `git push` 即生效。注意本机 `git` 全局凭据里存的是另一个 GitHub 账号（`blindcreeper`，GitHub 报 `account suspended`），所以本仓库用 repo 级配置 `credential.helper = !gh auth git-credential` 走 `gh` 的 `add1cter` 令牌。
-
-## 已知范围与风险
-
-- 本课程走 AI 知识图谱课程接口（`kg-ai-run.zhihuishu.com`）。资源类型按 `(resourcesType, resourcesDistributeType)` 分类：视频 `2/2`、`1/3`，文本 `2/1`，PPT `1/4`，外部资料链接 `2/5`。遇到其他组合只报告、不标记完成。
-- 选学资源（`resourcesSyncType != 1`）默认跳过，其中外部资料链接只计数（`references`）。
-- **已用 Craft Anything 抓包核对前端接口**：用 `web-walkthrough-record` 在带登录态的 Chrome 里抓了课程页的完整请求，并从 `assets/courseUrl-*.js` 导出学生端接口目录交叉核对，结果见 [docs/frontend-endpoints.md](docs/frontend-endpoints.md)。结论：学生端没有「视频内弹窗答题」接口，视频完成只由 `studyRecord/report` 的 `lastWatchTime` 决定。播放 40 秒实测只触发 `studyRecord/report` 与 `studyRecord/study` 两个接口，约 10 秒一次；本项目上报频率约 2 秒，是唯一明显区别于官方客户端的特征。未用 REA。
-- 依赖 `zhs` 为 GPL-3.0-only。分发或公开衍生实现时请遵守其许可证。
-- 自动化学习可能违反平台用户协议，账号风险由使用者自行承担。
+- 只支持 AI 知识图谱课程（`kg-ai-run.zhihuishu.com` 这套接口），知到共享课走另一套接口，本项目不适配。
+- 资源类型按 `(resourcesType, resourcesDistributeType)` 判定：视频 `2/2`、`1/3`，文本 `2/1`，PPT `1/4`，外部资料链接 `2/5`。其他组合只报告、不标记完成。
+- 选学资源默认跳过，外部资料链接只计数（`references`）。
+- 视频必须真实播放时长：上报是按时推进的，无法跳着报。所以耗时约等于视频总时长 ÷ 播放倍速。
+- 上报频率约 2 秒一次，官方网页播放器约 10 秒一次——这是当前唯一明显区别于真人客户端的特征。接口依据见 [docs/frontend-endpoints.md](docs/frontend-endpoints.md)（用 Craft Anything 抓包核对，学生端确认没有视频内弹窗答题接口）。
+- 依赖 `zhs` 为 GPL-3.0-only，分发请遵守其许可证。
+- 自动化学习可能违反平台用户协议，账号风险自行承担。
