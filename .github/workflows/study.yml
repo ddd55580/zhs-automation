@@ -1,0 +1,29 @@
+name: Study one Zhihuishu AI course
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *' # 02:00 Asia/Shanghai
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zhs-study
+  cancel-in-progress: false
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned protocol dependency and runner
+        run: python -m pip install .
+      - name: Study next three knowledge points (retry each resource once)
+        env:
+          ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }}
+        run: python -m zhs_automation.cli run --max-knowledge 3 --retries 2 --log-level INFO

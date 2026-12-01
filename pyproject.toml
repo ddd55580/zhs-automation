@@ -1,0 +1,18 @@
+[project]
+name = "zhs-automation"
+version = "0.1.0"
+description = "Single-course Zhihuishu AI study runner"
+requires-python = ">=3.13,<3.15"
+dependencies = [
+  "zhs @ git+https://github.com/pjm314159/zhs@fcebefb5f1cb054fa3bd8b516e788f3abfd53bdd",
+]
+
+[project.scripts]
+zhs-automation = "zhs_automation.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["zhs_automation*"]
