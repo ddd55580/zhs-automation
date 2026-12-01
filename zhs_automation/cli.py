@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -139,6 +140,45 @@ def study_knowledge(api, player, course: Course, knowledge, *, verify_delay: flo
     return result
 
 
+def process_batch(course: Course, selected: list, open_session, args) -> list[dict]:
+    """按 xuexitongshuake 的做法用线程池并行处理知识点，每个线程一条独立会话。"""
+    from zhs.ai.video import AiVideoPlayer
+
+    from zhs_automation.api import AiCourseApi
+
+    if not selected:
+        return []
+    if args.workers <= 1:
+        session = open_session()
+        try:
+            return [study_knowledge(AiCourseApi(session), AiVideoPlayer(session, speed=args.speed),
+                                    course, row, retries=args.retries) for row in selected]
+        finally:
+            session.close()
+
+    def work(row):
+        session = open_session()
+        try:
+            api = AiCourseApi(session)
+            player = AiVideoPlayer(session, speed=args.speed)
+            return study_knowledge(api, player, course, row, retries=args.retries)
+        except Exception as exc:  # noqa: BLE001 - 单个知识点失败不影响其它线程
+            return {"knowledge_id": row.knowledge_id, "name": row.name, "completed": [],
+                    "failed": [{"id": None, "name": row.name, "kind": "knowledge",
+                                "error": f"{type(exc).__name__}: {exc}"}],
+                    "unsupported": [], "references": 0}
+        finally:
+            session.close()
+
+    results: list[dict] = [None] * len(selected)  # type: ignore[list-item]
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futures = {pool.submit(work, row): index for index, row in enumerate(selected)}
+        for future in as_completed(futures):
+            index = futures[future]
+            results[index] = future.result()
+    return results
+
+
 def build_config(args: argparse.Namespace):
     """构造 zhs 配置，并把第三方库日志压到 stderr 的指定级别。"""
     from zhs.config import AppConfig
@@ -205,9 +245,16 @@ def execute(args: argparse.Namespace) -> int:
 
     from zhs_automation.api import AiCourseApi
 
-    session = ZhsSession(build_config(args))
+    config = build_config(args)
+    cookies = cookie_rows(args.cookies_file)
+
+    def open_session():
+        session = ZhsSession(config)
+        session.cookies = list_to_cookies(cookies)
+        return session
+
+    session = open_session()
     try:
-        session.cookies = list_to_cookies(cookie_rows(args.cookies_file))
         api = AiCourseApi(session)
         course_name, knowledge = api.course_info(course)
         pending = [row for row in knowledge if not row.complete]
@@ -217,11 +264,10 @@ def execute(args: argparse.Namespace) -> int:
         if args.command == "status":
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
-        player = AiVideoPlayer(session, speed=args.speed)
         selected = pending if args.max_knowledge == 0 else pending[:args.max_knowledge]
         report["selected"] = len(selected)
-        report["processed"] = [study_knowledge(api, player, course, row, retries=args.retries)
-                               for row in selected]
+        report["workers"] = args.workers
+        report["processed"] = process_batch(course, selected, open_session, args)
         _, after = api.course_info(course)
         report["pending_after"] = sum(not row.complete for row in after)
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -257,13 +303,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--qr-image", type=Path, default=None, help="扫码登录时二维码 PNG 的保存位置")
     parser.add_argument("--max-knowledge", type=int, default=3, help="本次最多处理的知识点数量，0 表示全部")
     parser.add_argument("--retries", type=int, default=1, help="单个资源的尝试次数")
+    parser.add_argument("--workers", type=int, default=4, help="并行处理的知识点数量（1 = 串行）")
     parser.add_argument("--speed", type=float, default=1.5)
     parser.add_argument("--log-level", default="WARNING",
                         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
                         help="第三方库日志级别（输出到 stderr）")
     args = parser.parse_args(argv)
-    if args.max_knowledge < 0 or args.retries < 1 or not 0 < args.speed <= 2:
-        parser.error("--max-knowledge 不能为负；--retries 至少为 1；--speed 必须在 (0, 2] 之间")
+    if args.max_knowledge < 0 or args.retries < 1 or not 0 < args.speed <= 2 or args.workers < 1:
+        parser.error("--max-knowledge 不能为负；--retries 至少为 1；--speed 必须在 (0, 2] 之间；--workers 至少为 1")
     try:
         return execute(args)
     except (FileNotFoundError, ValueError) as exc:

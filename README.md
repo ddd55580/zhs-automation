@@ -25,7 +25,7 @@
 | `status` | 是（只读） | 读取课程名、已学/待学知识点数 |
 | `run` | 是（会写入） | 逐个知识点上报学习进度，并复查平台是否真的记录了完成 |
 
-常用参数：`--course-url` 换另一门 AI 课程；`--cookies-file` 指定 Cookie 文件；`--max-knowledge 0` 表示本次跑完所有待学知识点；`--retries` 单个资源重试次数；`--speed` 播放速度（最高 2 倍，默认 1.5）；`--log-level` 第三方库日志级别（默认 `WARNING`，日志走 stderr，标准输出保持 JSON）。
+常用参数：`--workers` 并行处理的知识点数量（默认 4，1 为串行）；`--course-url` 换另一门 AI 课程；`--cookies-file` 指定 Cookie 文件；`--max-knowledge 0` 表示本次跑完所有待学知识点；`--retries` 单个资源重试次数；`--speed` 播放速度（最高 2 倍，默认 1.5）；`--log-level` 第三方库日志级别（默认 `WARNING`，日志走 stderr，标准输出保持 JSON）。
 
 退出码：`0` 全部成功；`1` 运行异常（含登录态失效）；`2` 配置错误或有资源未被平台确认。
 

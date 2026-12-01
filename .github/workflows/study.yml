@@ -26,4 +26,4 @@ jobs:
       - name: Study every pending knowledge point (retry each resource once)
         env:
           ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }}
-        run: python -m zhs_automation.cli run --max-knowledge 0 --retries 2 --speed 2 --log-level INFO
+        run: python -m zhs_automation.cli run --max-knowledge 0 --workers 6 --retries 2 --speed 2 --log-level WARNING
