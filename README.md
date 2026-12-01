@@ -60,19 +60,22 @@
 
 固定版本的 `pjm314159/zhs` 用严格的 pydantic 模型解析知识点资源，其中 `resourcesUrl` 不接受 `null`；这门课有 103 条文本资源的该字段就是 `null`，调用它的 `list_knowledge_resources` 会直接抛 `ValidationError`。`zhs_automation/api.py` 因此自己解析网关原始 JSON（字段缺失/`null`/数字混用字符串都能容错），并为偶发的 `429/5xx` 加了指数退避重试。视频播放、扫码登录、加密通道等仍复用 `zhs`。
 
-## GitHub Actions
+## GitHub Actions（已跑通）
 
-`.github/workflows/study.yml` 是供这个目录**作为独立仓库根目录**时使用的工作流。它每天北京时间 02:00 自动运行，也支持手动触发；把登录 Cookie JSON 的 Base64 内容放进仓库 Secret `ZHS_COOKIES_B64` 才能运行。不要把 Cookie 或账号密码写进仓库文件。
-
-在本机生成 Secret 值：
+独立私有仓库：[`add1cter/zhs-automation`](https://github.com/add1cter/zhs-automation)。工作流 `study.yml` 在仓库根目录，每天北京时间 02:00 自动运行，也可手动触发：
 
 ```powershell
-[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-Content -Raw '..\data\zhs\.zhs\cookies.json')))
+gh workflow run study.yml --repo add1cter/zhs-automation
+gh run list --repo add1cter/zhs-automation --limit 3
 ```
 
-智慧树会话失效（接口返回 401/403，本项目会额外打印“登录态已失效”提示）时，在本机重新运行 `login` 扫码，再更新 Secret。
+首次云端运行结果（2026-12-01）：**22.6 分钟**，处理 3 个知识点，`failed: []`，待学知识点 99 → 96。
 
-这个目录当前嵌在 Better Planner 仓库里，所以其中的工作流不会被 GitHub 执行；把它单独建仓库时，工作流才位于仓库根目录的 `.github/workflows/` 下。
+- 登录态放在仓库 Secret `ZHS_COOKIES_B64`（Cookie JSON 的 Base64），代码里不出现 Cookie 或账号密码。
+- 更新 Secret：`python -c "import base64,pathlib;print(base64.b64encode(pathlib.Path('.zhs/cookies.json').read_bytes()).decode())" | gh secret set ZHS_COOKIES_B64 --repo add1cter/zhs-automation`
+- 会话失效（401/403）时，本机跑一次 `login` 扫码，然后重新更新 Secret。
+- 私有仓库 Actions 每月 2000 分钟免费额度；按每次 22.6 分钟、每天一次算约 700 分钟/月，够用。想跑得更快可以改成一天两次，或把 `--max-knowledge` 调大（单次上限受 `timeout-minutes: 330` 约束）。
+- 本目录同时是这个仓库的本地工作副本（`origin` 指向它），改完 `git push` 即生效。注意本机 `git` 全局凭据里存的是另一个 GitHub 账号（`blindcreeper`，GitHub 报 `account suspended`），所以本仓库用 repo 级配置 `credential.helper = !gh auth git-credential` 走 `gh` 的 `add1cter` 令牌。
 
 ## 已知范围与风险
 
