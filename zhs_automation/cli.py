@@ -386,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
     _configure_output()
     parser = argparse.ArgumentParser(description="智慧树 AI 课程自动学习（单课程、分批、逐项核验）")
     parser.add_argument("command", choices=("plan", "login", "courses", "status", "run"))
-    parser.add_argument("--course-url", default=os.environ.get("ZHS_COURSE_URL", DEFAULT_COURSE_URL))
+    parser.add_argument("--course-url", default=os.environ.get("ZHS_COURSE_URL") or DEFAULT_COURSE_URL)
     parser.add_argument("--cookies-file", type=Path, default=default_cookie_path())
     parser.add_argument("--qr-image", type=Path, default=None, help="扫码登录时二维码 PNG 的保存位置")
     parser.add_argument("--password", action="store_true",

@@ -131,6 +131,23 @@ class CourseTests(unittest.TestCase):
         self.assertEqual(outcome["failed"], [])
 
 
+class EnvFallbackTests(unittest.TestCase):
+    def test_empty_course_url_env_falls_back_to_default(self):
+        import os
+        from zhs_automation.cli import DEFAULT_COURSE_URL, main
+
+        old = os.environ.get("ZHS_COURSE_URL")
+        os.environ["ZHS_COURSE_URL"] = ""
+        try:
+            # plan 不联网，只用来看参数解析是否回退到默认课程
+            self.assertEqual(main(["plan"]), 0)
+        finally:
+            if old is None:
+                os.environ.pop("ZHS_COURSE_URL", None)
+            else:
+                os.environ["ZHS_COURSE_URL"] = old
+
+
 class CookieTests(unittest.TestCase):
     def test_round_trip_through_file(self):
         rows = [{"name": "a", "value": "b", "domain": ".zhihuishu.com", "path": "/"}]

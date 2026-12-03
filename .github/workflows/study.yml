@@ -4,6 +4,19 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      course_url:
+        description: '课程 URL（留空则用 ZHS_COURSE_URL 仓库变量或默认课程）'
+        required: false
+        default: ''
+      max_knowledge:
+        description: '本次最多处理知识点数，0 = 全部'
+        required: false
+        default: '0'
+      workers:
+        description: '并发数'
+        required: false
+        default: '6'
   # 每天北京时间 02:00 自动跑一次
   schedule:
     - cron: "0 18 * * *"
@@ -14,6 +27,10 @@ permissions:
 concurrency:
   group: zhs-study
   cancel-in-progress: false
+
+env:
+  # 仓库变量 Settings → Variables → Actions，改这里就能让定时任务换课程，不必改代码
+  ZHS_COURSE_URL: ${{ vars.ZHS_COURSE_URL }}
 
 jobs:
   Start:
@@ -44,16 +61,35 @@ jobs:
             echo "未配置 ZHS_USERNAME/ZHS_PASSWORD，改用 ZHS_COOKIES_B64"
           fi
 
+      # 手动触发时把账号下所有 AI 课程列进日志，方便拿 URL 去跑别的课
+      - name: 列出课程
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -f .zhs/cookies.json ]; then
+            python -m zhs_automation.cli courses --cookies-file .zhs/cookies.json || true
+          else
+            python -m zhs_automation.cli courses || true
+          fi
+
       - name: Run zhs_automation
         env:
           ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }}
+          INPUT_COURSE_URL: ${{ inputs.course_url }}
         run: |
+          ARGS="--max-knowledge ${{ inputs.max_knowledge || '0' }} \
+                --workers ${{ inputs.workers || '6' }} \
+                --retries 2 --speed 2"
+
           # 登录步骤产出的 Cookie 比 Secret 里的新，优先用它
           if [ -f .zhs/cookies.json ]; then
             unset ZHS_COOKIES_B64
-            python -m zhs_automation.cli run --cookies-file .zhs/cookies.json \
-              --max-knowledge 0 --workers 6 --retries 2 --speed 2
-          else
-            python -m zhs_automation.cli run \
-              --max-knowledge 0 --workers 6 --retries 2 --speed 2
+            ARGS="$ARGS --cookies-file .zhs/cookies.json"
           fi
+
+          # 手动输入的课程 URL 优先，其次用 ZHS_COURSE_URL 仓库变量
+          if [ -n "$INPUT_COURSE_URL" ]; then
+            ARGS="$ARGS --course-url $INPUT_COURSE_URL"
+          fi
+
+          echo "执行：run $ARGS"
+          python -m zhs_automation.cli run $ARGS
