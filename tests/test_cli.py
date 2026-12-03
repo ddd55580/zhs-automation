@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from zhs_automation.api import AiCourseApi, KnowledgeNode, ResourceNode, _as_int, _as_str
 from zhs_automation.cli import (
     Course,
+    parse_zhidao_url,
     _auth_hint,
     cookie_rows,
     parse_course,
@@ -129,6 +130,22 @@ class CourseTests(unittest.TestCase):
         self.assertEqual(outcome["references"], 1)
         self.assertEqual(outcome["unsupported"], [])
         self.assertEqual(outcome["failed"], [])
+
+
+class ZhidaoTests(unittest.TestCase):
+    def test_shared_course_url_yields_rac_id(self):
+        rac = parse_zhidao_url("https://wisdom-mooc.zhihuishu.com/study/index"
+                               "?recruitAndCourseId=4e5d5c58465d4859454a58595f4650475c")
+        self.assertEqual(rac, "4e5d5c58465d4859454a58595f4650475c")
+
+    def test_rejects_ai_course_url_and_missing_param(self):
+        for url in (
+            "https://ai-smart-course-student-pro.zhihuishu.com/singleCourse/knowledgeStudy/1/2",
+            "https://wisdom-mooc.zhihuishu.com/study/index",
+            "https://wisdom-mooc.zhihuishu.com/study/index?recruitAndCourseId=not-hex!",
+        ):
+            with self.assertRaises(ValueError):
+                parse_zhidao_url(url)
 
 
 class EnvFallbackTests(unittest.TestCase):

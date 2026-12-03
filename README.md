@@ -24,7 +24,21 @@ zhs-automation status     # 只看进度，不写入
 zhs-automation run        # 开始学习
 ```
 
-**换一门课**：`courses` 列出所有 AI 课程，把其中的 `url` 传给 `--course-url`：
+**支持两种课程**：
+
+| 平台 | 链接形状 | 命令 |
+| --- | --- | --- |
+| AI 知识图谱课 | `ai-smart-course-student-pro.zhihuishu.com/singleCourse/knowledgeStudy/{courseId}/{classId}` | `run` |
+| 知到共享课 | `wisdom-mooc.zhihuishu.com/study/index?recruitAndCourseId=xxx` | `zhidao` |
+
+`zhidao` 会按章节播放全部视频，**包含视频内弹窗题自动作答**（平台在题目数据里直接给出正确选项，不需要 LLM）：
+
+```bash
+zhs-automation zhidao --course-url "https://wisdom-mooc.zhihuishu.com/study/index?recruitAndCourseId=xxx" --dry-run  # 先看章节和视频
+zhs-automation zhidao --course-url "https://wisdom-mooc.zhihuishu.com/study/index?recruitAndCourseId=xxx"            # 开始播放
+```
+
+**换一门 AI 课程**：`courses` 列出所有 AI 课程，把其中的 `url` 传给 `--course-url`：
 
 ```bash
 zhs-automation courses                                  # 列出课程

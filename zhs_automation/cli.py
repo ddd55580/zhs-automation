@@ -16,7 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 DEFAULT_COURSE_URL = (
     "https://ai-smart-course-student-pro.zhihuishu.com/"
@@ -51,6 +51,23 @@ def parse_course(url: str) -> Course:
     if not matched:
         raise ValueError("课程链接需为 /singleCourse/knowledgeStudy/{courseId}/{classId}")
     return Course(*(int(value) for value in matched.groups()))
+
+
+ZHIDAO_HOST = "wisdom-mooc.zhihuishu.com"
+ZHIDAO_RAC = re.compile(r"^[0-9a-fA-F]{16,128}$")
+
+
+def parse_zhidao_url(url: str) -> str:
+    """从知到共享课学习页链接里取出 recruitAndCourseId（即 zhs 需要的 rac_id）。"""
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname != ZHIDAO_HOST:
+        raise ValueError("仅接受 https://wisdom-mooc.zhihuishu.com 的共享课链接")
+    if not parsed.path.startswith("/study/index"):
+        raise ValueError("共享课链接需为 /study/index?recruitAndCourseId=...")
+    values = parse_qs(parsed.query).get("recruitAndCourseId") or []
+    if not values or not ZHIDAO_RAC.fullmatch(values[0]):
+        raise ValueError("链接里缺少合法的 recruitAndCourseId 参数")
+    return values[0]
 
 
 def cookie_rows(path: Path | None) -> list[dict]:
@@ -259,6 +276,53 @@ def do_login_password(args: argparse.Namespace) -> int:
         return 0
 
 
+def do_zhidao(args: argparse.Namespace) -> int:
+    """知到共享课：按章节播放全部视频，包含视频内弹窗题作答。"""
+    from zhs.session import ZhsSession
+    from zhs.utils.cookie import list_to_cookies
+    from zhs.zhidao.course import ZhidaoCourseManager
+    from zhs.zhidao.video import ZhidaoVideoPlayer
+
+    rac_id = parse_zhidao_url(args.course_url)
+    session = ZhsSession(build_config(args))
+    try:
+        session.cookies = list_to_cookies(cookie_rows(args.cookies_file))
+        manager = ZhidaoCourseManager(session)
+        ctx = manager.get_context(rac_id)
+        course = ctx.course
+        videos = [video for lesson in
+                  [v for chapter in ctx.chapters for v in chapter.video_lessons]
+                  for video in [lesson] + list(lesson.video_small_lessons)]
+        done = [v for v in videos if v.watch_state == 1]
+        report = {"rac_id": rac_id,
+                  "course_name": course.course_info.name if course.course_info else course.course_name,
+                  "chapters": len(ctx.chapters), "videos": len(videos),
+                  "finished": len(done),
+                  "total_minutes": round(sum(v.video_sec for v in videos) / 60)}
+        if args.dry_run:
+            report["chapters_detail"] = [
+                {"chapter": chapter.name,
+                 "lessons": [{"lesson": lesson.name, "videos": len(lesson.video_small_lessons) or 1,
+                              "finished": sum(1 for v in [lesson] + list(lesson.video_small_lessons)
+                                              if v.watch_state == 1)}
+                             for lesson in chapter.video_lessons]}
+                for chapter in ctx.chapters]
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0
+
+        player = ZhidaoVideoPlayer(session, speed=args.speed)
+        player.play_course(rac_id, ctx)
+        after = manager.get_context(rac_id, force=True)
+        videos_after = [v for lesson in [x for c in after.chapters for x in c.video_lessons]
+                        for v in [lesson] + list(lesson.video_small_lessons)]
+        report["finished_after"] = sum(1 for v in videos_after if v.watch_state == 1)
+        report["videos_after"] = len(videos_after)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if report["finished_after"] >= report["videos"] else 2
+    finally:
+        session.close()
+
+
 def do_courses(args: argparse.Namespace) -> int:
     """列出账号下的 AI 课程，方便挑一门来刷。"""
     from zhs.session import ZhsSession
@@ -316,6 +380,8 @@ def do_login(args: argparse.Namespace) -> int:
 
 
 def execute(args: argparse.Namespace) -> int:
+    if args.command == "zhidao":
+        return do_zhidao(args)
     course = parse_course(args.course_url)
     if args.command == "plan":
         print(json.dumps({"course_id": str(course.course_id), "class_id": str(course.class_id),
@@ -326,6 +392,8 @@ def execute(args: argparse.Namespace) -> int:
         return do_login_password(args) if args.password else do_login(args)
     if args.command == "courses":
         return do_courses(args)
+    if args.command == "zhidao":
+        return do_zhidao(args)
 
     from zhs.ai.video import AiVideoPlayer
     from zhs.session import ZhsSession
@@ -385,10 +453,11 @@ def _auth_hint(exc: Exception) -> bool:
 def main(argv: list[str] | None = None) -> int:
     _configure_output()
     parser = argparse.ArgumentParser(description="智慧树 AI 课程自动学习（单课程、分批、逐项核验）")
-    parser.add_argument("command", choices=("plan", "login", "courses", "status", "run"))
+    parser.add_argument("command", choices=("plan", "login", "courses", "status", "run", "zhidao"))
     parser.add_argument("--course-url", default=os.environ.get("ZHS_COURSE_URL") or DEFAULT_COURSE_URL)
     parser.add_argument("--cookies-file", type=Path, default=default_cookie_path())
     parser.add_argument("--qr-image", type=Path, default=None, help="扫码登录时二维码 PNG 的保存位置")
+    parser.add_argument("--dry-run", action="store_true", help="zhidao 只列章节和视频，不播放")
     parser.add_argument("--password", action="store_true",
                         help="login 使用账号密码（读 ZHS_USERNAME/ZHS_PASSWORD 环境变量或交互输入）")
     parser.add_argument("--max-knowledge", type=int, default=3, help="本次最多处理的知识点数量，0 表示全部")
