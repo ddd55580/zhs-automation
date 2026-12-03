@@ -67,7 +67,8 @@ jobs:
           ZHS_PASSWORD: ${{ secrets.ZHS_PASSWORD }}
         run: |
           if [ -n "$ZHS_USERNAME" ] && [ -n "$ZHS_PASSWORD" ]; then
-            python -m zhs_automation.cli login --password --cookies-file .zhs/cookies.json
+            # 密码登录是尽力而为：境外 IP 常被要求手机验证码，失败就退回用 ZHS_COOKIES_B64
+            python -m zhs_automation.cli login --password --cookies-file .zhs/cookies.json               || echo "::warning title=密码登录失败::平台要求手机验证码等，改用 ZHS_COOKIES_B64"
           else
             echo "未配置 ZHS_USERNAME/ZHS_PASSWORD，改用 ZHS_COOKIES_B64"
           fi
