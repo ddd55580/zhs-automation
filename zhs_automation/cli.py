@@ -333,16 +333,31 @@ def do_zhidao(args: argparse.Namespace) -> int:
         report["planned"] = min(limit, len(todo))
         played = 0
         stopped = None
+        captcha_hits = 0
         for small in todo[:limit]:
-            try:
-                player.play_video(rac_id, small.video_id, ctx)
-            except CaptchaRequired:
-                stopped = "captcha_required"
+            attempt = 0
+            while True:
+                try:
+                    player.play_video(rac_id, small.video_id, ctx)
+                except CaptchaRequired:
+                    attempt += 1
+                    captcha_hits += 1
+                    if args.captcha_wait_minutes <= 0 or attempt > args.captcha_retries:
+                        stopped = "captcha_required"
+                        break
+                    print("\n[需要验证码] 请在浏览器打开这门课并通过验证码，"
+                          f"程序将在 {args.captcha_wait_minutes} 分钟后重试 "
+                          f"第 {attempt}/{args.captcha_retries} 次…", flush=True)
+                    time.sleep(args.captcha_wait_minutes * 60)
+                    continue
+                except TimeLimitExceeded:
+                    stopped = "time_limit"
+                    break
+                played += 1
                 break
-            except TimeLimitExceeded:
-                stopped = "time_limit"
+            if stopped:
                 break
-            played += 1
+        report["captcha_hits"] = captcha_hits
         report["played"] = played
         if stopped:
             report["stopped_reason"] = stopped
@@ -498,6 +513,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="zhidao 只列章节和视频，不播放")
     parser.add_argument("--max-videos", type=int, default=0,
                         help="zhidao 本次最多播放几个视频，0 = 全部")
+    parser.add_argument("--captcha-wait-minutes", type=int, default=0,
+                        help="zhidao 撞到验证码后等待多少分钟再重试，0 = 立即退出")
+    parser.add_argument("--captcha-retries", type=int, default=3,
+                        help="zhidao 验证码重试次数")
     parser.add_argument("--password", action="store_true",
                         help="login 使用账号密码（读 ZHS_USERNAME/ZHS_PASSWORD 环境变量或交互输入）")
     parser.add_argument("--max-knowledge", type=int, default=3, help="本次最多处理的知识点数量，0 表示全部")
@@ -508,8 +527,8 @@ def main(argv: list[str] | None = None) -> int:
                         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
                         help="第三方库日志级别（输出到 stderr）")
     args = parser.parse_args(argv)
-    if args.max_videos < 0:
-        parser.error("--max-videos 不能为负")
+    if args.max_videos < 0 or args.captcha_wait_minutes < 0 or args.captcha_retries < 0:
+        parser.error("--max-videos / --captcha-wait-minutes / --captcha-retries 不能为负")
     if args.max_knowledge < 0 or args.retries < 1 or not 0 < args.speed <= 2 or args.workers < 1:
         parser.error("--max-knowledge 不能为负；--retries 至少为 1；--speed 必须在 (0, 2] 之间；--workers 至少为 1")
     try:

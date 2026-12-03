@@ -24,6 +24,14 @@ on:
         description: '知到共享课本次最多播放几个视频，0 = 全部'
         required: false
         default: '0'
+      captcha_wait_minutes:
+        description: '知到撞到验证码后等多久再重试（分钟），0 = 不等待直接退出'
+        required: false
+        default: '0'
+      captcha_retries:
+        description: '验证码重试次数'
+        required: false
+        default: '3'
       max_knowledge:
         description: '本次最多处理知识点数，0 = 全部（仅 ai 有效）'
         required: false
@@ -97,6 +105,8 @@ jobs:
           INPUT_MAX_KNOWLEDGE: ${{ inputs.max_knowledge }}
           INPUT_WORKERS: ${{ inputs.workers }}
           INPUT_MAX_VIDEOS: ${{ inputs.max_videos }}
+          INPUT_CAPTCHA_WAIT: ${{ inputs.captcha_wait_minutes }}
+          INPUT_CAPTCHA_RETRIES: ${{ inputs.captcha_retries }}
         run: |
           PLATFORM="${INPUT_PLATFORM:-${ZHS_PLATFORM:-ai}}"
           URL="${INPUT_COURSE_URL:-$ZHS_COURSE_URL}"
@@ -130,8 +140,8 @@ jobs:
             DRY=""
             [ "$INPUT_DRY_RUN" = "true" ] && DRY="--dry-run"
             # 知到风控严，默认 1 倍速；分批播放，避免触发验证码后整批中断
-            echo "执行：zhidao --course-url $URL $DRY --speed 1 --max-videos ${INPUT_MAX_VIDEOS:-0} $COOKIE_ARGS"
-            python -m zhs_automation.cli zhidao --course-url "$URL" $DRY               --speed 1 --max-videos ${INPUT_MAX_VIDEOS:-0} $COOKIE_ARGS
+            echo "执行：zhidao --course-url $URL $DRY --speed 1 --max-videos ${INPUT_MAX_VIDEOS:-0}"                  "--captcha-wait-minutes ${INPUT_CAPTCHA_WAIT:-0} --captcha-retries ${INPUT_CAPTCHA_RETRIES:-3} $COOKIE_ARGS"
+            python -m zhs_automation.cli zhidao --course-url "$URL" $DRY               --speed 1 --max-videos ${INPUT_MAX_VIDEOS:-0}               --captcha-wait-minutes ${INPUT_CAPTCHA_WAIT:-0}               --captcha-retries ${INPUT_CAPTCHA_RETRIES:-3} $COOKIE_ARGS
           else
             ARGS="--max-knowledge ${INPUT_MAX_KNOWLEDGE:-0} --workers ${INPUT_WORKERS:-6} --retries 2 --speed 2"
             [ -n "$URL" ] && ARGS="$ARGS --course-url $URL"
