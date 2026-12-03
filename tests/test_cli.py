@@ -132,6 +132,23 @@ class CourseTests(unittest.TestCase):
         self.assertEqual(outcome["failed"], [])
 
 
+class UrlCleaningTests(unittest.TestCase):
+    def test_pasted_yaml_junk_is_still_parsed(self):
+        messy = ("  course_url:   description: "
+                 "'https://wisdom-mooc.zhihuishu.com/study/index?recruitAndCourseId="
+                 "4e5d5c58465d4859454a58595f4650475c'  ")
+        # 模拟工作流那样只取第一个 http(s) 片段
+        import re
+        m = re.search(r"https?://[^ '\"]+", messy)
+        self.assertIsNotNone(m)
+        self.assertEqual(parse_zhidao_url(m.group(0)), "4e5d5c58465d4859454a58595f4650475c")
+
+    def test_surrounding_quotes_are_ignored(self):
+        self.assertEqual(parse_zhidao_url(" 'https://wisdom-mooc.zhihuishu.com/study/index"
+                                          "?recruitAndCourseId=4e5d5c58465d4859454a58595f4650475c' "),
+                         "4e5d5c58465d4859454a58595f4650475c")
+
+
 class ZhidaoTests(unittest.TestCase):
     def test_shared_course_url_yields_rac_id(self):
         rac = parse_zhidao_url("https://wisdom-mooc.zhihuishu.com/study/index"

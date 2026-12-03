@@ -95,6 +95,10 @@ jobs:
         run: |
           PLATFORM="${INPUT_PLATFORM:-${ZHS_PLATFORM:-ai}}"
           URL="${INPUT_COURSE_URL:-$ZHS_COURSE_URL}"
+          # 只取第一个 http(s):// 开头的片段，防止把说明文字/引号一起粘进来
+          URL=$(echo "$URL" | grep -oE 'https?://[^ "'"'"']+' | head -1)
+          if [ -z "$URL" ]; then URL=""; fi
+          [ -n "$URL" ] && echo "使用课程链接：$URL" || echo "未指定课程链接，使用默认课程"
 
           # 登录步骤产出的 Cookie 比 Secret 里的新，优先用它
           COOKIE_ARGS=""

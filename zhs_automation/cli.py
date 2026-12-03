@@ -41,7 +41,13 @@ class UnconfirmedResource(RuntimeError):
     """写入请求已发出，但平台复查后仍显示资源未完成。"""
 
 
+def clean_url(url: str) -> str:
+    """去掉首尾空白和误粘进来的引号。"""
+    return (url or "").strip().strip("'\"")
+
+
 def parse_course(url: str) -> Course:
+    url = clean_url(url)
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.hostname != "ai-smart-course-student-pro.zhihuishu.com":
         raise ValueError("仅接受智慧树 AI 课程的 HTTPS 页面链接")
@@ -59,6 +65,7 @@ ZHIDAO_RAC = re.compile(r"^[0-9a-fA-F]{16,128}$")
 
 def parse_zhidao_url(url: str) -> str:
     """从知到共享课学习页链接里取出 recruitAndCourseId（即 zhs 需要的 rac_id）。"""
+    url = clean_url(url)
     parsed = urlsplit(url)
     if parsed.scheme != "https" or parsed.hostname != ZHIDAO_HOST:
         raise ValueError("仅接受 https://wisdom-mooc.zhihuishu.com 的共享课链接")
