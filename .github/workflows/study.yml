@@ -98,7 +98,17 @@ jobs:
           # 只取第一个 http(s):// 开头的片段，防止把说明文字/引号一起粘进来
           URL=$(echo "$URL" | grep -oE 'https?://[^ "'"'"']+' | head -1)
           if [ -z "$URL" ]; then URL=""; fi
-          [ -n "$URL" ] && echo "使用课程链接：$URL" || echo "未指定课程链接，使用默认课程"
+          if [ -n "$URL" ]; then
+            echo "使用课程链接：$URL"
+            # 按网址自动判断平台，避免用户漏改 platform
+            case "$URL" in
+              *wisdom-mooc*|*recruitAndCourseId*) PLATFORM="zhidao" ;;
+              *singleCourse*|*ai-smart-course*) PLATFORM="ai" ;;
+            esac
+          else
+            echo "未指定课程链接，使用默认课程"
+          fi
+          echo "平台：$PLATFORM"
 
           # 登录步骤产出的 Cookie 比 Secret 里的新，优先用它
           COOKIE_ARGS=""

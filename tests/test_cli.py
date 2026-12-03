@@ -132,6 +132,14 @@ class CourseTests(unittest.TestCase):
         self.assertEqual(outcome["failed"], [])
 
 
+class PlatformHintTests(unittest.TestCase):
+    def test_shared_course_url_points_to_zhidao_command(self):
+        with self.assertRaises(ValueError) as ctx:
+            parse_course("https://wisdom-mooc.zhihuishu.com/study/index"
+                         "?recruitAndCourseId=4e5d5c58465d4859454a58595f4650475c")
+        self.assertIn("zhidao", str(ctx.exception))
+
+
 class UrlCleaningTests(unittest.TestCase):
     def test_pasted_yaml_junk_is_still_parsed(self):
         messy = ("  course_url:   description: "

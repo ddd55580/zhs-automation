@@ -49,6 +49,8 @@ def clean_url(url: str) -> str:
 def parse_course(url: str) -> Course:
     url = clean_url(url)
     parsed = urlsplit(url)
+    if parsed.hostname == ZHIDAO_HOST:
+        raise ValueError("这是知到共享课链接，请改用 zhidao 命令（工作流里把 platform 设为 zhidao）")
     if parsed.scheme != "https" or parsed.hostname != "ai-smart-course-student-pro.zhihuishu.com":
         raise ValueError("仅接受智慧树 AI 课程的 HTTPS 页面链接")
     if parsed.username or parsed.password or parsed.port or parsed.query or parsed.fragment:
