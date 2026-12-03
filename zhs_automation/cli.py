@@ -194,8 +194,16 @@ def _login_credentials(args: argparse.Namespace) -> tuple[str, str]:
     """密码只从环境变量或交互输入读取，不进参数列表（避免进程列表泄漏）。"""
     import getpass
 
-    username = os.environ.get("ZHS_USERNAME") or input("智慧树账号（手机号/学号）：").strip()
-    password = os.environ.get("ZHS_PASSWORD") or getpass.getpass("智慧树密码：")
+    username = os.environ.get("ZHS_USERNAME", "").strip()
+    password = os.environ.get("ZHS_PASSWORD", "")
+    if not (username and password):
+        if not sys.stdin.isatty():
+            raise ValueError("没有账号密码：请设置 ZHS_USERNAME 与 ZHS_PASSWORD 环境变量")
+        try:
+            username = username or input("智慧树账号（手机号/学号）：").strip()
+            password = password or getpass.getpass("智慧树密码：")
+        except EOFError as exc:
+            raise ValueError("没有账号密码：请设置 ZHS_USERNAME 与 ZHS_PASSWORD 环境变量") from exc
     if not username or not password:
         raise ValueError("账号或密码为空")
     return username, password
