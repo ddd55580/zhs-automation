@@ -5,16 +5,27 @@ on:
     branches: [ main ]
   workflow_dispatch:
     inputs:
+      platform:
+        description: '课程平台'
+        type: choice
+        options:
+          - ai
+          - zhidao
+        default: ai
       course_url:
         description: '课程 URL（留空则用 ZHS_COURSE_URL 仓库变量或默认课程）'
         required: false
         default: ''
+      dry_run:
+        description: '只列章节和视频，不播放（仅 zhidao 有效）'
+        type: boolean
+        default: false
       max_knowledge:
-        description: '本次最多处理知识点数，0 = 全部'
+        description: '本次最多处理知识点数，0 = 全部（仅 ai 有效）'
         required: false
         default: '0'
       workers:
-        description: '并发数'
+        description: '并发数（仅 ai 有效）'
         required: false
         default: '6'
   # 每天北京时间 02:00 自动跑一次
@@ -29,13 +40,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # 仓库变量 Settings → Variables → Actions，改这里就能让定时任务换课程，不必改代码
+  # Settings → Variables：改这里就能让定时任务换课程/换平台，不必改代码
   ZHS_COURSE_URL: ${{ vars.ZHS_COURSE_URL }}
+  ZHS_PLATFORM: ${{ vars.ZHS_PLATFORM }}
 
 jobs:
   Start:
     runs-on: ubuntu-latest
-    timeout-minutes: 330 # 单次上限 5.5 小时，全量运行约 60～90 分钟
+    timeout-minutes: 330 # 单次上限 5.5 小时
     steps:
       - name: 拷贝代码
         uses: actions/checkout@v4
@@ -48,22 +60,22 @@ jobs:
       - name: 安装依赖包
         run: python -m pip install .
 
-      # 两种登录方式：配了账号密码就用账号密码，否则用事先存好的 Cookie
+      # 配了账号密码就用账号密码，否则用事先存好的 Cookie
       - name: 登录
         env:
           ZHS_USERNAME: ${{ secrets.ZHS_USERNAME }}
           ZHS_PASSWORD: ${{ secrets.ZHS_PASSWORD }}
         run: |
           if [ -n "$ZHS_USERNAME" ] && [ -n "$ZHS_PASSWORD" ]; then
-            python -m zhs_automation.cli login --password --cookies-file .zhs/cookies.json \
-              || echo "::warning title=密码登录失败::见上方报错（常见原因：平台要求手机验证码）"
+            python -m zhs_automation.cli login --password --cookies-file .zhs/cookies.json
           else
             echo "未配置 ZHS_USERNAME/ZHS_PASSWORD，改用 ZHS_COOKIES_B64"
           fi
 
       # 手动触发时把账号下所有 AI 课程列进日志，方便拿 URL 去跑别的课
       - name: 列出课程
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && (inputs.platform || 'ai') == 'ai'
+        continue-on-error: true
         run: |
           if [ -f .zhs/cookies.json ]; then
             python -m zhs_automation.cli courses --cookies-file .zhs/cookies.json || true
@@ -71,25 +83,37 @@ jobs:
             python -m zhs_automation.cli courses || true
           fi
 
-      - name: Run zhs_automation
+      - name: 刷课
         env:
           ZHS_COOKIES_B64: ${{ secrets.ZHS_COOKIES_B64 }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
           INPUT_COURSE_URL: ${{ inputs.course_url }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MAX_KNOWLEDGE: ${{ inputs.max_knowledge }}
+          INPUT_WORKERS: ${{ inputs.workers }}
         run: |
-          ARGS="--max-knowledge ${{ inputs.max_knowledge || '0' }} \
-                --workers ${{ inputs.workers || '6' }} \
-                --retries 2 --speed 2"
+          PLATFORM="${INPUT_PLATFORM:-${ZHS_PLATFORM:-ai}}"
+          URL="${INPUT_COURSE_URL:-$ZHS_COURSE_URL}"
 
           # 登录步骤产出的 Cookie 比 Secret 里的新，优先用它
+          COOKIE_ARGS=""
           if [ -f .zhs/cookies.json ]; then
             unset ZHS_COOKIES_B64
-            ARGS="$ARGS --cookies-file .zhs/cookies.json"
+            COOKIE_ARGS="--cookies-file .zhs/cookies.json"
           fi
 
-          # 手动输入的课程 URL 优先，其次用 ZHS_COURSE_URL 仓库变量
-          if [ -n "$INPUT_COURSE_URL" ]; then
-            ARGS="$ARGS --course-url $INPUT_COURSE_URL"
+          if [ "$PLATFORM" = "zhidao" ]; then
+            if [ -z "$URL" ]; then
+              echo "::error title=缺少课程链接::zhidao 平台必须填 course_url（形如 https://wisdom-mooc.zhihuishu.com/study/index?recruitAndCourseId=xxx）"
+              exit 1
+            fi
+            DRY=""
+            [ "$INPUT_DRY_RUN" = "true" ] && DRY="--dry-run"
+            echo "执行：zhidao --course-url $URL $DRY $COOKIE_ARGS"
+            python -m zhs_automation.cli zhidao --course-url "$URL" $DRY $COOKIE_ARGS --speed 2
+          else
+            ARGS="--max-knowledge ${INPUT_MAX_KNOWLEDGE:-0} --workers ${INPUT_WORKERS:-6} --retries 2 --speed 2"
+            [ -n "$URL" ] && ARGS="$ARGS --course-url $URL"
+            echo "执行：run $ARGS $COOKIE_ARGS"
+            python -m zhs_automation.cli run $ARGS $COOKIE_ARGS
           fi
-
-          echo "执行：run $ARGS"
-          python -m zhs_automation.cli run $ARGS
