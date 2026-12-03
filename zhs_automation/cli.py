@@ -319,14 +319,43 @@ def do_zhidao(args: argparse.Namespace) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
 
+        from zhs.exceptions import CaptchaRequired, TimeLimitExceeded
+
         player = ZhidaoVideoPlayer(session, speed=args.speed)
-        player.play_course(rac_id, ctx)
+        # 逐个小视频播放，支持 --max-videos 分批，并把验证码当成可预期的外部闸门
+        todo = []
+        for chapter in ctx.chapters:
+            for lesson in chapter.video_lessons:
+                for small in ([lesson] if not lesson.video_small_lessons else lesson.video_small_lessons):
+                    if small.watch_state != 1:
+                        todo.append(small)
+        limit = args.max_videos if args.max_videos > 0 else len(todo)
+        report["planned"] = min(limit, len(todo))
+        played = 0
+        stopped = None
+        for small in todo[:limit]:
+            try:
+                player.play_video(rac_id, small.video_id, ctx)
+            except CaptchaRequired:
+                stopped = "captcha_required"
+                break
+            except TimeLimitExceeded:
+                stopped = "time_limit"
+                break
+            played += 1
+        report["played"] = played
+        if stopped:
+            report["stopped_reason"] = stopped
+            report["hint"] = ("平台要求验证码，无法自动通过。已完成的进度会保留；"
+                              "建议降低速度（--speed 1）、缩小每批数量，隔一段时间再跑。")
         after = manager.get_context(rac_id, force=True)
         videos_after = [v for lesson in [x for c in after.chapters for x in c.video_lessons]
                         for v in [lesson] + list(lesson.video_small_lessons)]
         report["finished_after"] = sum(1 for v in videos_after if v.watch_state == 1)
         report["videos_after"] = len(videos_after)
         print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report.get("stopped_reason"):
+            return 0  # 平台侧闸门，非程序错误；进度已保留，下次继续
         return 0 if report["finished_after"] >= report["videos"] else 2
     finally:
         session.close()
@@ -467,6 +496,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cookies-file", type=Path, default=default_cookie_path())
     parser.add_argument("--qr-image", type=Path, default=None, help="扫码登录时二维码 PNG 的保存位置")
     parser.add_argument("--dry-run", action="store_true", help="zhidao 只列章节和视频，不播放")
+    parser.add_argument("--max-videos", type=int, default=0,
+                        help="zhidao 本次最多播放几个视频，0 = 全部")
     parser.add_argument("--password", action="store_true",
                         help="login 使用账号密码（读 ZHS_USERNAME/ZHS_PASSWORD 环境变量或交互输入）")
     parser.add_argument("--max-knowledge", type=int, default=3, help="本次最多处理的知识点数量，0 表示全部")
@@ -477,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
                         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
                         help="第三方库日志级别（输出到 stderr）")
     args = parser.parse_args(argv)
+    if args.max_videos < 0:
+        parser.error("--max-videos 不能为负")
     if args.max_knowledge < 0 or args.retries < 1 or not 0 < args.speed <= 2 or args.workers < 1:
         parser.error("--max-knowledge 不能为负；--retries 至少为 1；--speed 必须在 (0, 2] 之间；--workers 至少为 1")
     try:

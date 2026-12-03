@@ -20,6 +20,10 @@ on:
         description: '只列章节和视频，不播放（仅 zhidao 有效）'
         type: boolean
         default: false
+      max_videos:
+        description: '知到共享课本次最多播放几个视频，0 = 全部'
+        required: false
+        default: '0'
       max_knowledge:
         description: '本次最多处理知识点数，0 = 全部（仅 ai 有效）'
         required: false
@@ -92,6 +96,7 @@ jobs:
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_MAX_KNOWLEDGE: ${{ inputs.max_knowledge }}
           INPUT_WORKERS: ${{ inputs.workers }}
+          INPUT_MAX_VIDEOS: ${{ inputs.max_videos }}
         run: |
           PLATFORM="${INPUT_PLATFORM:-${ZHS_PLATFORM:-ai}}"
           URL="${INPUT_COURSE_URL:-$ZHS_COURSE_URL}"
@@ -124,8 +129,9 @@ jobs:
             fi
             DRY=""
             [ "$INPUT_DRY_RUN" = "true" ] && DRY="--dry-run"
-            echo "执行：zhidao --course-url $URL $DRY $COOKIE_ARGS"
-            python -m zhs_automation.cli zhidao --course-url "$URL" $DRY $COOKIE_ARGS --speed 2
+            # 知到风控严，默认 1 倍速；分批播放，避免触发验证码后整批中断
+            echo "执行：zhidao --course-url $URL $DRY --speed 1 --max-videos ${INPUT_MAX_VIDEOS:-0} $COOKIE_ARGS"
+            python -m zhs_automation.cli zhidao --course-url "$URL" $DRY               --speed 1 --max-videos ${INPUT_MAX_VIDEOS:-0} $COOKIE_ARGS
           else
             ARGS="--max-knowledge ${INPUT_MAX_KNOWLEDGE:-0} --workers ${INPUT_WORKERS:-6} --retries 2 --speed 2"
             [ -n "$URL" ] && ARGS="$ARGS --course-url $URL"
