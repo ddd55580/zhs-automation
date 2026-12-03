@@ -24,10 +24,27 @@ zhs-automation status     # 只看进度，不写入
 zhs-automation run        # 开始学习
 ```
 
+**换一门课**：`courses` 列出所有 AI 课程，把其中的 `url` 传给 `--course-url`：
+
+```bash
+zhs-automation courses                                  # 列出课程
+zhs-automation run --course-url "<上面打印的 url>"
+```
+
+**账号密码登录**（可选，默认仍是扫码）：
+
+```bash
+export ZHS_USERNAME='手机号'; export ZHS_PASSWORD='密码'
+zhs-automation login --password
+```
+
+账号密码走智慧树 CAS 表单。异地登录（例如 GitHub Actions 的境外 IP）会触发手机验证码和异常登录验证，无法无人值守，所以云端仍建议用扫码得到的 Cookie。
+
 | 命令 | 联网 | 作用 |
 | --- | --- | --- |
 | `plan` | 否 | 解析课程链接、报告登录态来源，不访问接口 |
-| `login` | 是 | 扫码登录并保存 Cookie |
+| `login` | 是 | 扫码登录并保存 Cookie（加 `--password` 改用账号密码） |
+| `courses` | 只读 | 列出账号下的 AI 课程及其 id，用来挑课程 |
 | `status` | 只读 | 读取课程名、已学/待学知识点数 |
 | `run` | 写入 | 处理待学知识点并复查 |
 

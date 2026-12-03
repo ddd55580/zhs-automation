@@ -190,6 +190,84 @@ def build_config(args: argparse.Namespace):
     return config
 
 
+def _login_credentials(args: argparse.Namespace) -> tuple[str, str]:
+    """密码只从环境变量或交互输入读取，不进参数列表（避免进程列表泄漏）。"""
+    import getpass
+
+    username = os.environ.get("ZHS_USERNAME") or input("智慧树账号（手机号/学号）：").strip()
+    password = os.environ.get("ZHS_PASSWORD") or getpass.getpass("智慧树密码：")
+    if not username or not password:
+        raise ValueError("账号或密码为空")
+    return username, password
+
+
+def do_login_password(args: argparse.Namespace) -> int:
+    """用账号密码走 CAS 表单登录（异地登录可能要求手机验证码）。"""
+    import httpx
+
+    from zhs.config import AppConfig
+    from zhs.utils.cookie import cookies_to_list
+
+    config = AppConfig()
+    username, password = _login_credentials(args)
+    passport = config.urls.passport
+    service = f"{config.urls.base}/login/gologin"
+    login_url = f"{passport}/login?service={service}"
+
+    with httpx.Client(timeout=30.0, follow_redirects=False,
+                      headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}) as client:
+        page = client.get(login_url)
+        html = page.text
+        hidden = dict(re.findall(r'<input type="hidden" name="(lt|execution)" value="([^"]*)"', html))
+        if "lt" not in hidden:
+            print("登录页没有找到 CAS 令牌，页面结构可能已变", file=sys.stderr)
+            return 1
+        form = {"username": username, "password": password, "_eventId": "submit", **hidden}
+        resp = client.post(login_url, data=form)
+        location = resp.headers.get("location", "")
+        body = resp.text if resp.status_code == 200 else ""
+
+        if "ticket=" in location:
+            client.get(location, follow_redirects=True)
+        elif "abnormalLogin" in body or "异常登录" in body:
+            print("平台要求异常登录验证（手机验证码）：GitHub Actions 的境外 IP 基本必然触发，"
+                  "无法无人值守完成。", file=sys.stderr)
+            return 1
+        elif "验证码" in body or "captcha" in body.lower():
+            print("平台要求图形/短信验证码，无法自动完成。", file=sys.stderr)
+            return 1
+        else:
+            print(f"登录未成功：HTTP {resp.status_code}，Location={location[:120] or '（空）'}",
+                  file=sys.stderr)
+            return 1
+
+        rows = cookies_to_list(client.cookies)
+        if not any(row["name"] in ("CASLOGC", "CASTGC", "jt-cas") for row in rows):
+            print("登录后没有拿到 SSO Cookie，可能账号密码有误", file=sys.stderr)
+            return 1
+        write_cookie_rows(rows, args.cookies_file)
+        print(json.dumps({"login": "ok", "method": "password", "cookies_file": str(args.cookies_file),
+                          "cookie_count": len(rows)}, ensure_ascii=False, indent=2))
+        return 0
+
+
+def do_courses(args: argparse.Namespace) -> int:
+    """列出账号下的 AI 课程，方便挑一门来刷。"""
+    from zhs.session import ZhsSession
+    from zhs.utils.cookie import list_to_cookies
+
+    from zhs_automation.api import ai_courses
+
+    session = ZhsSession(build_config(args))
+    try:
+        session.cookies = list_to_cookies(cookie_rows(args.cookies_file))
+        found = ai_courses(session)
+        print(json.dumps({"count": len(found), "courses": found}, ensure_ascii=False, indent=2))
+        return 0 if found else 1
+    finally:
+        session.close()
+
+
 def do_login(args: argparse.Namespace) -> int:
     """扫码登录并把 Cookie 写到指定位置。"""
     from zhs.login import LoginManager
@@ -237,7 +315,9 @@ def execute(args: argparse.Namespace) -> int:
                           "network_requests": False}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "login":
-        return do_login(args)
+        return do_login_password(args) if args.password else do_login(args)
+    if args.command == "courses":
+        return do_courses(args)
 
     from zhs.ai.video import AiVideoPlayer
     from zhs.session import ZhsSession
@@ -297,10 +377,12 @@ def _auth_hint(exc: Exception) -> bool:
 def main(argv: list[str] | None = None) -> int:
     _configure_output()
     parser = argparse.ArgumentParser(description="智慧树 AI 课程自动学习（单课程、分批、逐项核验）")
-    parser.add_argument("command", choices=("plan", "login", "status", "run"))
+    parser.add_argument("command", choices=("plan", "login", "courses", "status", "run"))
     parser.add_argument("--course-url", default=os.environ.get("ZHS_COURSE_URL", DEFAULT_COURSE_URL))
     parser.add_argument("--cookies-file", type=Path, default=default_cookie_path())
     parser.add_argument("--qr-image", type=Path, default=None, help="扫码登录时二维码 PNG 的保存位置")
+    parser.add_argument("--password", action="store_true",
+                        help="login 使用账号密码（读 ZHS_USERNAME/ZHS_PASSWORD 环境变量或交互输入）")
     parser.add_argument("--max-knowledge", type=int, default=3, help="本次最多处理的知识点数量，0 表示全部")
     parser.add_argument("--retries", type=int, default=1, help="单个资源的尝试次数")
     parser.add_argument("--workers", type=int, default=4, help="并行处理的知识点数量（1 = 串行）")

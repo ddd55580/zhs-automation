@@ -143,3 +143,21 @@ class AiCourseApi:
         self._query("/run/gateway/t/stu/studyRecord/completed",
                     {"courseId": course.course_id, "classId": course.class_id,
                      "knowledgeId": knowledge_id, "resourcesUid": uid, "watchUId": 1})
+
+
+def ai_courses(session) -> list[dict]:
+    """列出账号下的 AI 课程（供选择课程用），字段名容错。"""
+    url = f"{session.urls.base}/gateway/t/v1/student/queryStudentAICourseList"
+    result = session.zhidao_query(url, {"status": 3}, key=session.crypto.key_bytes("home_key"), ok_code=0)
+    rows = result.get("rt") or []
+    courses = []
+    for item in rows if isinstance(rows, list) else []:
+        course_id = _as_int(item.get("courseId") or item.get("scMapUid") or item.get("mapUid"))
+        class_id = _as_int(item.get("classId") or item.get("recruitId"))
+        name = _as_str(item.get("courseName") or item.get("mapName") or item.get("name"))
+        if course_id and class_id:
+            courses.append({"course_id": course_id, "class_id": class_id, "name": name,
+                            "url": "https://ai-smart-course-student-pro.zhihuishu.com"
+                                   f"/singleCourse/knowledgeStudy/{course_id}/{class_id}",
+                            "keys": sorted(item.keys())})
+    return courses
