@@ -371,7 +371,7 @@ def do_zhidao(args: argparse.Namespace) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         if report.get("stopped_reason"):
             return 0  # 平台侧闸门，非程序错误；进度已保留，下次继续
-        return 0 if report["finished_after"] >= report["videos"] else 2
+        return 0 if report["finished_after"] >= report["finished"] + report["planned"] else 2
     finally:
         session.close()
 

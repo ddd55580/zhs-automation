@@ -24,6 +24,10 @@ zhs-automation status     # 只看进度，不写入
 zhs-automation run        # 开始学习
 ```
 
+**只用 GitHub 网页登录**：每位用户使用自己的**私有仓库**，不要共用一个仓库的登录态。第一次使用时，在 GitHub 网页创建仅授权该仓库、具备仓库 `Secrets: Read and write` 权限的 fine-grained personal access token，然后到仓库 `Settings → Secrets and variables → Actions` 新建 Secret `ZHS_SECRET_WRITER_TOKEN`，填入该 token。之后到 `Actions → 网页扫码登录 → Run workflow`；运行页面会出现“打开登录二维码”链接。用智慧树 App 扫码并在手机上确认，工作流会自动把登录态保存为 `ZHS_COOKIES_B64`。二维码约 3 分钟过期，过期后重新运行即可。
+
+GitHub 登录工作流会暂时把**二维码图片**放在专用分支，结束后删除分支；不会把 Cookie 提交到仓库或打印到日志。登录成功后再运行 `Actions → 刷课`。仓库目前为私有仓库，其他用户需要先获得项目访问权限，或在项目公开后创建自己的私有副本。
+
 **支持两种课程**：
 
 | 平台 | 链接形状 | 命令 |
@@ -137,13 +141,7 @@ jobs:
             --speed 2
 ```
 
-**配置 Secret**（唯一必须做的一步）：
-
-```bash
-# 本机扫码登录后，把 Cookie 转成 Base64 存进仓库 Secret
-python -c "import base64,pathlib;print(base64.b64encode(pathlib.Path('.zhs/cookies.json').read_bytes()).decode())" \
-  | gh secret set ZHS_COOKIES_B64
-```
+**配置登录态**：按上面的“只用 GitHub 网页登录”流程，先设置 `ZHS_SECRET_WRITER_TOKEN`，再运行“网页扫码登录”工作流。它会自动更新 `ZHS_COOKIES_B64`；无需在日志里复制 Cookie。
 
 **手动触发与查看**：
 
@@ -153,7 +151,7 @@ gh run list --limit 3
 gh run view --log          # 看运行日志
 ```
 
-**会话失效**：智慧树 SSO 大约一个月过期，运行会返回 401/403 并以退出码 1 结束。本机重跑 `login` 扫码，再更新一次 Secret 即可。
+**会话失效**：智慧树返回 401/403 时，重新运行“网页扫码登录”工作流并扫码即可。
 
 **额度**：私有仓库每月 2000 分钟。一次全量运行约 60～90 分钟（6 并发），每天一次仍在额度内；不需要时可手动禁用工作流。
 

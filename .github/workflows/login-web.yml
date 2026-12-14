@@ -1,0 +1,96 @@
+name: 网页扫码登录
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zhs-login-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: 检查 Secret 写入权限
+        env:
+          SECRET_WRITER_TOKEN: ${{ secrets.ZHS_SECRET_WRITER_TOKEN }}
+        run: |
+          if [ -z "$SECRET_WRITER_TOKEN" ]; then
+            echo "::error title=缺少 Secret::请先在本仓库设置 ZHS_SECRET_WRITER_TOKEN（仅限本仓库、Secrets 读写权限）"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: 安装依赖
+        run: pip install .
+
+      - name: 生成二维码并等待扫码
+        run: |
+          mkdir -p .zhs
+          (python -m zhs_automation.cli login --cookies-file .zhs/cookies.json \
+            >.zhs/login.log 2>&1; echo "$?" >.zhs/login.exit) &
+          for i in $(seq 1 30); do
+            [ -s .zhs/login-qr.png ] && break
+            [ -e .zhs/login.exit ] && break
+            sleep 1
+          done
+          if [ ! -s .zhs/login-qr.png ]; then
+            echo "::error title=二维码生成失败::请重新运行登录工作流"
+            exit 1
+          fi
+
+      - name: 在 GitHub 页面展示二维码
+        run: |
+          branch="zhs-login-qr-${GITHUB_RUN_ID}"
+          echo "QR_BRANCH=$branch" >> "$GITHUB_ENV"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          cp .zhs/login-qr.png login-qr.png
+          git add -f login-qr.png
+          git commit -m 'Temporary login QR'
+          git push origin "HEAD:refs/heads/$branch"
+          git switch --detach "$GITHUB_SHA"
+          url="https://github.com/${GITHUB_REPOSITORY}/blob/${branch}/login-qr.png"
+          echo "::notice title=打开登录二维码::$url"
+          {
+            echo '## 智慧树扫码登录'
+            echo "[打开二维码图片]($url)，用智慧树 App 扫描并在手机上确认。二维码大约 3 分钟后过期。"
+            echo '确认后，此工作流会自动更新本仓库的登录态 Secret。'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 等待手机扫码确认
+        run: |
+          for i in $(seq 1 170); do
+            [ -e .zhs/login.exit ] && break
+            sleep 1
+          done
+          if [ ! -s .zhs/cookies.json ] || [ ! -e .zhs/login.exit ] || [ "$(cat .zhs/login.exit)" != '0' ]; then
+            echo "::error title=扫码未完成::二维码已过期或未在手机上确认，请重新运行工作流"
+            exit 1
+          fi
+
+      - name: 保存登录态到本仓库 Secret
+        env:
+          SECRET_WRITER_TOKEN: ${{ secrets.ZHS_SECRET_WRITER_TOKEN }}
+        run: |
+          python -c "import base64,pathlib;print(base64.b64encode(pathlib.Path('.zhs/cookies.json').read_bytes()).decode())" \
+            | GH_TOKEN="$SECRET_WRITER_TOKEN" gh secret set ZHS_COOKIES_B64 -R "$GITHUB_REPOSITORY"
+          echo '扫码成功，登录态已保存到本仓库 Secret。' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 删除临时二维码分支
+        if: always()
+        run: |
+          if [ -n "${QR_BRANCH:-}" ]; then
+            git push origin ":refs/heads/$QR_BRANCH" || true
+          fi
